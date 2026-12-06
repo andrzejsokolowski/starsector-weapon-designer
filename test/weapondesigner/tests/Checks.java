@@ -631,6 +631,23 @@ public final class Checks {
         check(Library.put(root, again, "Captain One") && !Library.removed(root, b.uid)
                 && Library.designs(root).size() == 2, "saving it again puts it back");
         check(Library.parse(root.toString()).optInt("version") == 1, "the library file has a format number");
+
+        // 1.4.1: a design from another save that needs weapons this game lacks. No game runs here,
+        // so no weapon is loaded: every picked look and borrowed script counts as missing.
+        Design plainGun = design(Kind.SHOT, WeaponSize.SMALL);
+        check(Library.unavailable(plainGun).isEmpty(), "a design with an automatic look and no borrowed scripts needs nothing");
+        Design needy = design(Kind.SHOT, WeaponSize.SMALL);
+        needy.look = "some_mod_cannon";
+        needy.borrow(new Borrowed("some_mod_ion", Borrowed.Type.HIT, 10f, "Ion Thing"));
+        List<String> missing = Library.unavailable(needy);
+        check(missing.size() == 2 && missing.contains("look of some_mod_cannon")
+                && missing.contains("on hit script of Ion Thing"), "a missing look and borrowed script are named, got " + missing);
+        needy.look = null;
+        needy.unborrow(0);
+        check(Library.unavailable(needy).isEmpty(), "picking another look and removing the script lets the design in");
+        check("a, b, c and 2 more".equals(Library.partList(java.util.Arrays.asList("a", "b", "c", "d", "e"))),
+                "a long list names three parts and counts the rest");
+        check("a".equals(Library.partList(java.util.Collections.singletonList("a"))), "a single part is named alone");
     }
 
     private static void priceGrowsWithWorth() {

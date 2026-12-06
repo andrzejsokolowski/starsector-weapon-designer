@@ -131,6 +131,14 @@ short (it shows in the console's weapon list), so do not raise `RESERVE` without
   library" puts the uid on the removed list, so loading a save that has it does not bring it back;
   saving it again does. Nothing comes into a campaign without the player asking (only 10 blanks
   per type, and designs cannot be deleted). The JSON logic is plain functions, checked in `Checks`.
+  1.4.1 (asked for: imports must not rely on removed or updated mods, and must never crash):
+  `Library.unavailable` names what a library design needs that this game lacks (picked look gone or
+  no longer of its kind and size; borrowed script's weapon gone, without that script, or of another
+  family). The designer greys such rows and refuses Add / Use this version, checked on the draft so
+  changing the look or removing the scripts lets it in. `DesignerPanel.act` catches every Throwable,
+  and the load rebuild, library file, tab opening and save path catch Throwable, not only Exception.
+  Battles were already safe: missing donors are skipped and `combat.Guard` switches off a script
+  that throws.
 - `Refits` - after an edit, copies that no longer fit their slot go to cargo.
 - `ui/DesignerPanel` - the screen. Draws and hit-tests its own controls (see the Gambling Den
   note on tooltip buttons in custom panels). The middle area shows stats, scripts, the look grid

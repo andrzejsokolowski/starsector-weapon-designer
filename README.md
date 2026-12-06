@@ -136,3 +136,7 @@ version: **Use this version** changes it and its copies in this campaign too. **
 library** takes a design off the list; saves that already have it keep it. Designs made before
 1.4.0 join the library the next time their save is loaded. The library has no limit; each campaign
 still has 10 blank weapons per projectile type.
+
+A design from another save is listed in grey when its picked look or borrowed scripts need
+weapons this game does not have, or that changed since (mods removed or updated). It cannot be
+added until you pick another look or remove those scripts; the designer names the missing parts.

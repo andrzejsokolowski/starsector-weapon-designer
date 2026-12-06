@@ -32,7 +32,7 @@ public final class DesignStore {
                 Design d = Design.fromJson(json);
                 if (Kind.ofWeaponId(d.weaponId) != null) designs.add(d);
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(DesignStore.class).error("Weapon Designer: could not read the saved designs", e);
         }
         return designs;
@@ -45,7 +45,7 @@ public final class DesignStore {
             for (Design d : designs) array.put(d.toJson());
             Map<String, Object> data = Global.getSector().getPersistentData();
             data.put(KEY, array.toString());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(DesignStore.class).error("Weapon Designer: could not store the designs", e);
         }
     }

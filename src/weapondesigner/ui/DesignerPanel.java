@@ -4,9 +4,11 @@ import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.json.JSONObject;
 import org.lwjgl.Sys;
@@ -105,6 +107,8 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
     private final List<Design> shared = new ArrayList<>();
     /** Who last saved each listed library design: the player's name in that save. */
     private final Map<String, String> sharedFrom = new HashMap<>();
+    /** Listed library designs that need weapons this game lacks or that changed (1.4.1), drawn grey. */
+    private final Set<String> sharedBlocked = new HashSet<>();
     private final List<Btn> buttons = new ArrayList<>();
     private final LabelAPI[] rowNames = new LabelAPI[LIST_ROWS];
     private final LabelAPI[] rowCosts = new LabelAPI[LIST_ROWS];
@@ -161,7 +165,7 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
                     sprites.add(sprite);
                     sizes.add(new float[]{sprite.getWidth(), sprite.getHeight()});
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 sprites.clear();
                 sizes.clear();
             }
@@ -212,10 +216,12 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
                 Borrowing.refresh(d);
                 shared.add(d);
                 sharedFrom.put(d.uid, Library.from(library, d.uid));
+                if (!Library.unavailable(d).isEmpty()) sharedBlocked.add(d.uid);
             }
-        } catch (Exception e) {
-            Global.getLogger(DesignerPanel.class).error("Weapon Designer: could not list the shared designs", e);
+        } catch (Throwable t) {
+            Global.getLogger(DesignerPanel.class).error("Weapon Designer: could not list the shared designs", t);
             shared.clear();
+            sharedBlocked.clear();
         }
     }
 
@@ -419,10 +425,13 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
             row.checked = shown && index == selected;
             rowNames[i].setText(shown ? d.name : "");
             rowCosts[i].setText(shown ? Text.grouped(Costing.op(d)) + " OP" : "");
-            // Designs from other saves are listed in the interface blue, under this campaign's.
-            Color color = index >= designs.size() ? Misc.getBasePlayerColor() : Misc.getTextColor();
+            // Designs from other saves are listed in the interface blue, under this campaign's; grey
+            // when they need weapons this game lacks.
+            boolean other = index >= designs.size();
+            Color color = !other ? Misc.getTextColor()
+                    : shown && sharedBlocked.contains(d.uid) ? Misc.getGrayColor() : Misc.getBasePlayerColor();
             rowNames[i].setColor(color);
-            rowCosts[i].setColor(index >= designs.size() ? Misc.getBasePlayerColor() : Misc.getGrayColor());
+            rowCosts[i].setColor(other ? color : Misc.getGrayColor());
         }
         find("up").enabled = scroll > 0;
         find("down").enabled = scroll + LIST_ROWS < listSize();
@@ -517,8 +526,10 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         // Still the picked library design (changing the projectile type of one makes it a new design).
         boolean fromLibrary = picked != null && picked.uid != null && picked.uid.equals(draft.uid);
         boolean update = fromLibrary && picked.weaponId != null;
+        // Checked on the draft, so changing the look or removing the scripts lets it in.
+        List<String> missing = fromLibrary ? Library.unavailable(draft) : new ArrayList<>();
         Btn save = find("save");
-        save.enabled = !over && !full;
+        save.enabled = !over && !full && missing.isEmpty();
         save.label.setText(fromLibrary ? (update ? "Use this version" : "Add to this campaign")
                 : draft.weaponId == null ? "Save design" : "Save changes");
         Btn forget = find("forget");
@@ -534,6 +545,11 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         } else if (full) {
             status.setText("No blank " + draft.kind.label.toLowerCase() + " weapons left (" + Kind.RESERVE
                     + " per projectile type)");
+            status.setColor(Misc.getNegativeHighlightColor());
+        } else if (!missing.isEmpty()) {
+            status.setText("Uses weapons this game does not have, or that changed since that save: "
+                    + Text.fontSafe(Library.partList(missing)) + ". Pick another look or remove those scripts to "
+                    + (update ? "use this version." : "add it."));
             status.setColor(Misc.getNegativeHighlightColor());
         } else if (message.isEmpty() && gameCapped) {
             status.setText("Worth " + Text.grouped(Costing.opUncapped(draft)) + " OP, but the game refuses any weapon of 1,000 OP or more, so it costs "
@@ -796,7 +812,26 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
 
     // ---- Actions. ----
 
+    /**
+     * Runs a click. Anything that goes wrong is logged and shown, never passed on to the game, which
+     * would close it (1.4.1: designs from other saves may come from a different mod list).
+     */
     private void act(String action) {
+        try {
+            actOn(action);
+        } catch (Throwable t) {
+            Global.getLogger(DesignerPanel.class).error("Weapon Designer: the " + action + " button failed", t);
+            message = "That did not work. See starsector.log.";
+            messageBad = true;
+            try {
+                refresh();
+            } catch (Throwable again) {
+                Global.getLogger(DesignerPanel.class).error("Weapon Designer: the designer could not redraw", again);
+            }
+        }
+    }
+
+    private void actOn(String action) {
         if (dismissed) return;
         focus = action.equals("name") ? Focus.NAME : action.equals("text") ? Focus.TEXT : Focus.NONE;
         message = "";
@@ -907,6 +942,8 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         draft.description = draft.description == null ? "" : draft.description.trim();
         Design picked = picked();
         if (picked != null && (picked.uid == null || !picked.uid.equals(draft.uid))) picked = null;
+        // A design from another save that needs weapons this game lacks is not taken (the button is off too).
+        if (picked != null && !Library.unavailable(draft).isEmpty()) return;
         // A new design, or one from another save, takes a free blank weapon; the campaign's own designs
         // and newer versions of them keep theirs.
         int index = indexOfWeapon(draft.weaponId);
@@ -948,7 +985,7 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
             message = moved > 0 ? "Saved. " + moved + " fitted " + (moved == 1 ? "copy" : "copies")
                     + " no longer fit and went to cargo." : "Saved.";
             messageBad = false;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(DesignerPanel.class).error("Weapon Designer: could not apply " + draft.weaponId, e);
             message = "The design was saved but could not be applied. See starsector.log.";
             messageBad = true;

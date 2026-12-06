@@ -1,3 +1,7 @@
+Version 1.4.1 (2026-12-06)
+- A design from another save whose picked look or borrowed scripts need weapons this game does not have, or that changed since (mods removed or updated), is listed in grey and cannot be added until you pick another look or remove those scripts. The designer names the missing parts.
+- Any error in the designer, or while setting up designs when a save loads, is now logged instead of risking a crash.
+
 Version 1.4.0 (2026-12-06)
 - Designs are shared between saves. Every saved design goes into a library that all your campaigns see. Designs from your other saves are listed in blue under this campaign's; pick one and press "Add to this campaign" to put it on a free blank weapon here.
 - A design changed in another save is listed again as a newer version. "Use this version" changes the design and its copies in this campaign too.

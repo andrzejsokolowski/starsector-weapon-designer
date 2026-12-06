@@ -10,6 +10,7 @@ import org.json.JSONObject;
 
 import com.fs.starfarer.api.Global;
 import com.fs.starfarer.api.characters.PersonAPI;
+import com.fs.starfarer.api.loading.WeaponSpecAPI;
 
 /**
  * Designs shared by every save (1.4.0, WD-19). Players asked for designs made in one campaign to
@@ -44,7 +45,7 @@ public final class Library {
         if (text != null && !text.trim().isEmpty()) {
             try {
                 root = new JSONObject(text);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 root = null;
             }
         }
@@ -53,7 +54,7 @@ public final class Library {
             root.put("version", FORMAT);
             if (root.optJSONArray(DESIGNS) == null) root.put(DESIGNS, new JSONArray());
             if (root.optJSONArray(REMOVED) == null) root.put(REMOVED, new JSONArray());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             // Plain string keys cannot fail.
         }
         return root;
@@ -72,7 +73,7 @@ public final class Library {
                 if (d.uid == null) continue;
                 d.weaponId = null;
                 out.add(d);
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 // A design this version cannot read is skipped; it stays in the file.
             }
         }
@@ -182,7 +183,7 @@ public final class Library {
                 }
             }
             return json.toString();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return String.valueOf(System.identityHashCode(d));
         }
     }
@@ -206,9 +207,58 @@ public final class Library {
             if (index >= 0) list.put(index, json);
             else list.put(json);
             return true;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return false;
         }
+    }
+
+    /** At most this many missing parts are named; the rest are counted. */
+    private static final int NAMED_PARTS = 3;
+
+    /**
+     * What a design from another save needs that this game lacks, in plain words (1.4.1): a picked
+     * look whose weapon is gone or is no longer of the design's projectile type and size, and
+     * borrowed scripts whose weapon is gone, no longer has that script or no longer fires the same
+     * way (guns, missiles, beams). Mods removed or updated since that save do this. The designer
+     * refuses such a design until the player changes those parts; empty when it can be taken as it is.
+     */
+    public static List<String> unavailable(Design d) {
+        List<String> out = new ArrayList<>();
+        try {
+            if (d.look != null && Looks.chosen(d) == null) out.add("look of " + weaponName(d.look));
+            Borrowing.Family family = Borrowing.Family.of(d.kind);
+            for (Borrowed b : d.borrowed()) {
+                Borrowing.Donor donor = Borrowing.donor(b.donorId);
+                if (donor == null || donor.family != family || !donor.types.contains(b.type)) {
+                    out.add(b.type.label.toLowerCase() + " script of " + (b.donorName == null ? b.donorId : b.donorName));
+                }
+            }
+        } catch (Throwable t) {
+            Global.getLogger(Library.class).warn("Weapon Designer: could not check what " + d.name + " needs", t);
+            out.add("parts that could not be checked");
+        }
+        return out;
+    }
+
+    /** {@link #unavailable} as one line: the first few parts by name, then how many more. */
+    public static String partList(List<String> parts) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < parts.size() && i < NAMED_PARTS; i++) {
+            if (i > 0) text.append(", ");
+            text.append(parts.get(i));
+        }
+        if (parts.size() > NAMED_PARTS) text.append(" and ").append(parts.size() - NAMED_PARTS).append(" more");
+        return text.toString();
+    }
+
+    private static String weaponName(String id) {
+        try {
+            WeaponSpecAPI w = Global.getSettings().getWeaponSpec(id);
+            if (w != null && w.getWeaponName() != null && !w.getWeaponName().isEmpty()) return w.getWeaponName();
+        } catch (Throwable t) {
+            // Not loaded: its id is all there is.
+        }
+        return id;
     }
 
     // ---- The file in saves/common. ----
@@ -216,7 +266,7 @@ public final class Library {
     public static JSONObject read() {
         try {
             if (Global.getSettings().fileExistsInCommon(FILE)) return parse(Global.getSettings().readTextFileFromCommon(FILE));
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(Library.class).error("Weapon Designer: could not read the design library " + FILE, e);
         }
         return parse(null);
@@ -225,7 +275,7 @@ public final class Library {
     private static void store(JSONObject root) {
         try {
             Global.getSettings().writeTextFileToCommon(FILE, root.toString(2));
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(Library.class).error("Weapon Designer: could not write the design library " + FILE, e);
         }
     }
@@ -235,7 +285,7 @@ public final class Library {
         try {
             JSONObject root = read();
             if (share(root, campaign, playerName())) store(root);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(Library.class).error("Weapon Designer: could not share this save's designs", e);
         }
     }
@@ -259,7 +309,7 @@ public final class Library {
             PersonAPI player = Global.getSector() == null ? null : Global.getSector().getPlayerPerson();
             String name = player == null ? null : player.getNameString();
             return name == null ? "" : name.trim();
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return "";
         }
     }

@@ -30,7 +30,7 @@ public class WeaponDesignerModPlugin extends BaseModPlugin {
             for (int i = 1; i <= Kind.RESERVE; i++) {
                 try {
                     Global.getSettings().getWeaponSpec(kind.weaponId(i));
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     missing++;
                 }
             }
@@ -70,7 +70,7 @@ public class WeaponDesignerModPlugin extends BaseModPlugin {
                     } else {
                         SpecWriter.blank(id);
                     }
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Global.getLogger(WeaponDesignerModPlugin.class).error("Weapon Designer: could not set up " + id, e);
                 }
             }

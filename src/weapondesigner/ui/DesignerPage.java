@@ -44,7 +44,7 @@ public final class DesignerPage implements ManagePage {
             root.addComponent(inner).inTL(holder.x(null), holder.y(null));
             holder.inner = inner;
             open = designer;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             Global.getLogger(DesignerPage.class).error("Weapon Designer: could not open", e);
             message(root, width, "The weapon designer could not be opened. See starsector.log.");
         }
