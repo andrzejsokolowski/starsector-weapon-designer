@@ -116,6 +116,21 @@ short (it shows in the console's weapon list), so do not raise `RESERVE` without
 - `WeaponDesignerModPlugin.rebuildAll` - every load (and every time the designer opens) writes
   the save's designs and blanks the rest, because weapon definitions are shared by every save
   loaded in one session. Designs on ids past the reserve (0.2.x had 100) move to a free one.
+- `Library` (1.4.0, WD-19) - designs shared by every save, asked for because players found designs
+  missing in their other campaigns: `saves/common/weapon_designer_library.json` (the game adds
+  `.data`), the way Rule Book - Renewed keeps presets. Keyed by `Design.uid` (given on load to older
+  designs); `Design.saved` (wall clock ms) says which version is newest. Entries carry no weapon id
+  (each campaign puts a design on its own blank) and `from`, the player's name in the save that
+  saved it last. `rebuildAll` shares the save's designs on every load (new ones, and newer ones
+  after a failed write); saving in the designer replaces the library's version. The designer lists
+  `Library.others`: designs the campaign lacks (weapon id null, "Add to this campaign") and newer,
+  different versions of ones it has (the campaign copy's weapon id, "Use this version"). Taking one
+  as it is writes nothing to the library, so it does not turn into a newer version elsewhere;
+  `sameContent` ignores ids, save times and borrowed prices/names (those follow the loaded mods).
+  Switching a picked design's projectile type drops its uid: it becomes a new design. "Remove from
+  library" puts the uid on the removed list, so loading a save that has it does not bring it back;
+  saving it again does. Nothing comes into a campaign without the player asking (only 10 blanks
+  per type, and designs cannot be deleted). The JSON logic is plain functions, checked in `Checks`.
 - `Refits` - after an edit, copies that no longer fit their slot go to cargo.
 - `ui/DesignerPanel` - the screen. Draws and hit-tests its own controls (see the Gambling Den
   note on tooltip buttons in custom panels). The middle area shows stats, scripts, the look grid

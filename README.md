@@ -127,3 +127,12 @@ after it starts, so the mod ships that many blank weapons for designs to use.
 
 Designs are stored in the save. Removing the mod from a campaign that has designed weapons
 breaks that save, like removing any weapon mod.
+
+Every saved design also goes into a library shared by all your saves
+(`saves/common/weapon_designer_library.json.data`). The designer lists the library's designs from
+your other saves in blue under this campaign's own. Pick one and press **Add to this campaign** to
+put it on a free blank weapon here. A design changed in another save is listed again as a newer
+version: **Use this version** changes it and its copies in this campaign too. **Remove from
+library** takes a design off the list; saves that already have it keep it. Designs made before
+1.4.0 join the library the next time their save is loaded. The library has no limit; each campaign
+still has 10 blank weapons per projectile type.

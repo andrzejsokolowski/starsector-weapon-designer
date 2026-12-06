@@ -22,6 +22,7 @@ import weapondesigner.Design;
 import weapondesigner.DesignStore;
 import weapondesigner.Hint;
 import weapondesigner.Kind;
+import weapondesigner.Library;
 import weapondesigner.OddiszCommonsVersion;
 import weapondesigner.Script;
 import weapondesigner.Settings;
@@ -49,6 +50,7 @@ public final class Checks {
         borrowedScripts();
         opConversion();
         jsonRoundTrip();
+        sharedLibrary();
         priceGrowsWithWorth();
         weaponIds();
         freeWeaponIds();
@@ -536,6 +538,99 @@ public final class Checks {
         check(odd.size == WeaponSize.SMALL, "an unknown size falls back to small");
         check("".equals(odd.description) && odd.activeScripts() == 0,
                 "designs saved before 0.3.0 have no description or scripts");
+    }
+
+    /** 1.4.0 (WD-19): the design library in saves/common that every save shares. */
+    private static void sharedLibrary() throws Exception {
+        org.json.JSONObject root = Library.parse(null);
+        check(Library.designs(root).isEmpty(), "no library file is an empty library");
+        check(Library.designs(Library.parse("not json {")).isEmpty(), "an unreadable library file is an empty library");
+
+        Design a = design(Kind.SHOT, WeaponSize.SMALL);
+        a.weaponId = "wd_shot_001";
+        a.name = "Alpha";
+        Design b = design(Kind.BEAM, WeaponSize.MEDIUM);
+        b.weaponId = "wd_beam_003";
+        b.name = "Beam";
+        b.borrow(new Borrowed("ionbeam", Borrowed.Type.BEAM, 10f, "Ion Beam"));
+        List<Design> first = new ArrayList<>(java.util.Arrays.asList(a, b));
+        check(DesignStore.giveUids(first), "designs saved before 1.4.0 get a lasting id on load");
+        check(!DesignStore.giveUids(first), "the id is given once");
+        check(a.uid != null && !a.uid.equals(b.uid), "every design gets its own id");
+        Design back = Design.fromJson(a.toJson());
+        check(a.uid.equals(back.uid), "the id survives the save");
+        org.json.JSONObject nullUid = a.toJson();
+        nullUid.put("uid", org.json.JSONObject.NULL);
+        check(Design.fromJson(nullUid).uid == null, "a JSON null id stays null, not the text null");
+
+        check(Library.share(root, first, "Captain One"), "a save's designs join the library");
+        check(!Library.share(root, first, "Captain One"), "and only once");
+        List<Design> kept = Library.designs(root);
+        check(kept.size() == 2 && kept.get(0).weaponId == null && kept.get(1).weaponId == null,
+                "the library keeps designs without their weapon ids");
+        check("Captain One".equals(Library.from(root, a.uid)), "the library says whose save a design came from");
+        org.json.JSONObject reread = Library.parse(root.toString(2));
+        check(Library.designs(reread).size() == 2 && Library.sameContent(Library.designs(reread).get(1), b),
+                "the library survives being written and read back");
+
+        List<Design> second = new ArrayList<>();
+        List<Design> offered = Library.others(root, second);
+        check(offered.size() == 2 && offered.get(0).weaponId == null, "another save is offered the library's designs");
+        check(Library.others(root, first).isEmpty(), "a save is not offered its own designs");
+
+        // The second save adds Alpha as it is, then changes it.
+        Design added = offered.get(0).copy();
+        added.weaponId = DesignStore.freeWeaponId(added.kind, second);
+        check(Library.sameContent(added, a), "a design added from the library is the same design");
+        second.add(added);
+        check(Library.others(root, second).size() == 1, "an added design is no longer offered there");
+        added.step(Stat.DAMAGE, 2);
+        added.saved = 5000L;
+        check(!Library.sameContent(added, a), "a changed design is a new version");
+        check(Library.put(root, added, "Captain Two"), "a saved design replaces the library's version");
+        check(Library.designs(root).size() == 2, "a new version does not add a second entry");
+        check("Captain Two".equals(Library.from(root, a.uid)), "the library says who saved the newest version");
+        List<Design> update = Library.others(root, first);
+        check(update.size() == 1 && a.uid.equals(update.get(0).uid) && "wd_shot_001".equals(update.get(0).weaponId),
+                "the first save is offered the newer version, on its own blank weapon");
+        Design sameButNewer = a.copy();
+        sameButNewer.saved = 9000L;
+        org.json.JSONObject plain = Library.parse(null);
+        Library.put(plain, sameButNewer, "x");
+        check(Library.others(plain, first).isEmpty(), "a newer save time with the same weapon is not offered");
+
+        // A save whose copy is newer than the library's (a write that failed) puts it back in.
+        Design newest = added.copy();
+        newest.step(Stat.RANGE, 1);
+        newest.saved = 7000L;
+        check(Library.share(root, java.util.Collections.singletonList(newest), "Captain Two"),
+                "a newer design in a save replaces an older library version on load");
+        Design older = a.copy();
+        older.saved = 1L;
+        check(!Library.share(root, java.util.Collections.singletonList(older), "Captain One"),
+                "an older design in a save does not replace a newer library version");
+
+        // Borrowed scripts are priced and named by the mods loaded now; that is not a change.
+        Design renamed = b.copy();
+        renamed.weaponId = "wd_beam_009";
+        renamed.uid = "other";
+        renamed.saved = 123L;
+        Design reloaded = Design.fromJson(renamed.toJson());
+        reloaded.borrowed().get(0).donorOp = 25f;
+        reloaded.borrowed().get(0).donorName = "Ion Beam (renamed)";
+        check(Library.sameContent(b, reloaded), "weapon id, id, save time and borrowed prices do not count as changes");
+
+        check(Library.remove(root, b.uid), "a design can be removed from the library");
+        check(Library.designs(root).size() == 1 && Library.removed(root, b.uid), "and is gone");
+        check(!Library.share(root, first, "Captain One"), "loading the save that has it does not bring it back");
+        boolean listed = false;
+        for (Design d : Library.others(root, second)) listed |= b.uid.equals(d.uid);
+        check(!listed, "and other saves no longer list it");
+        Design again = b.copy();
+        again.saved = 8000L;
+        check(Library.put(root, again, "Captain One") && !Library.removed(root, b.uid)
+                && Library.designs(root).size() == 2, "saving it again puts it back");
+        check(Library.parse(root.toString()).optInt("version") == 1, "the library file has a format number");
     }
 
     private static void priceGrowsWithWorth() {

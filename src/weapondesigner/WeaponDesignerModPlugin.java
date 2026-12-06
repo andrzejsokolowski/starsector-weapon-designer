@@ -13,6 +13,7 @@ import weapondesigner.ui.DesignerPage;
 /**
  * Weapon definitions live in memory, not in the save, and are shared by every save loaded in one
  * session. So every load rebuilds all reserved weapons: the save's designs on theirs, blank on the rest.
+ * Designs made in other saves come from the shared {@link Library} only when the player adds them.
  */
 public class WeaponDesignerModPlugin extends BaseModPlugin {
     public static final String MOD_ID = "weapon_designer";
@@ -48,7 +49,11 @@ public class WeaponDesignerModPlugin extends BaseModPlugin {
     public static void rebuildAll() {
         Settings.refresh();
         List<Design> designs = DesignStore.load();
-        if (DesignStore.fitReserve(designs)) DesignStore.save(designs);
+        boolean changed = DesignStore.fitReserve(designs);
+        if (DesignStore.giveUids(designs)) changed = true;
+        if (changed) DesignStore.save(designs);
+        // The save's designs join the library every save reads (1.4.0).
+        Library.shareCampaign(designs);
         Map<String, Design> byWeapon = new HashMap<>();
         for (Design d : designs) {
             Borrowing.refresh(d);

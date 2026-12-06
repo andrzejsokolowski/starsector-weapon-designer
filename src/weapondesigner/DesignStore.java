@@ -74,6 +74,16 @@ public final class DesignStore {
         return changed;
     }
 
+    /**
+     * Gives every design a lasting id for the shared {@link Library} (designs saved before 1.4.0 have
+     * none). Returns true when any design got one.
+     */
+    public static boolean giveUids(List<Design> designs) {
+        boolean changed = false;
+        for (Design d : designs) changed |= d.giveUid();
+        return changed;
+    }
+
     /** The first blank weapon of this kind no design uses yet, or null when the reserve is full. */
     public static String freeWeaponId(Kind kind, List<Design> designs) {
         for (int i = 1; i <= Kind.RESERVE; i++) {

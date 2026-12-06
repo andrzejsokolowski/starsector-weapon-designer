@@ -3,8 +3,12 @@ package weapondesigner.ui;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
+import org.json.JSONObject;
 import org.lwjgl.Sys;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -34,6 +38,7 @@ import weapondesigner.Design;
 import weapondesigner.DesignStore;
 import weapondesigner.Hint;
 import weapondesigner.Kind;
+import weapondesigner.Library;
 import weapondesigner.Looks;
 import weapondesigner.Refits;
 import weapondesigner.Script;
@@ -93,6 +98,13 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
     private enum Focus { NONE, NAME, TEXT }
 
     private final List<Design> designs = DesignStore.load();
+    /**
+     * Listed under the campaign's designs (1.4.0): the shared library's designs from other saves
+     * (weapon id null) and newer versions of designs this campaign has (the weapon id of its copy).
+     */
+    private final List<Design> shared = new ArrayList<>();
+    /** Who last saved each listed library design: the player's name in that save. */
+    private final Map<String, String> sharedFrom = new HashMap<>();
     private final List<Btn> buttons = new ArrayList<>();
     private final LabelAPI[] rowNames = new LabelAPI[LIST_ROWS];
     private final LabelAPI[] rowCosts = new LabelAPI[LIST_ROWS];
@@ -193,6 +205,43 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         }
     }
 
+    public DesignerPanel() {
+        try {
+            JSONObject library = Library.read();
+            for (Design d : Library.others(library, designs)) {
+                Borrowing.refresh(d);
+                shared.add(d);
+                sharedFrom.put(d.uid, Library.from(library, d.uid));
+            }
+        } catch (Exception e) {
+            Global.getLogger(DesignerPanel.class).error("Weapon Designer: could not list the shared designs", e);
+            shared.clear();
+        }
+    }
+
+    /** Rows in the design list: the campaign's designs, then the shared ones. */
+    private int listSize() {
+        return designs.size() + shared.size();
+    }
+
+    private Design listed(int index) {
+        if (index < 0) return null;
+        if (index < designs.size()) return designs.get(index);
+        index -= designs.size();
+        return index < shared.size() ? shared.get(index) : null;
+    }
+
+    /** The shared design picked in the list, or null when the draft is new or the campaign's own. */
+    private Design picked() {
+        return selected >= designs.size() ? listed(selected) : null;
+    }
+
+    private int indexOfWeapon(String weaponId) {
+        if (weaponId == null) return -1;
+        for (int i = 0; i < designs.size(); i++) if (weaponId.equals(designs.get(i).weaponId)) return i;
+        return -1;
+    }
+
     public void init(CustomPanelAPI panel) {
         this.panel = panel;
         // The click that opened the tab must not land on a control.
@@ -264,6 +313,7 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         }
         status = label("", Misc.getHighlightColor(), SIDE_X, SUMMARY_Y + SUMMARY_ROWS * SUMMARY_STEP + 10, SIDE_W, 60,
                 Alignment.TL);
+        button("forget", "", SIDE_X, 574, SIDE_W, 30);
         button("save", "Save design", SIDE_X, 612, SIDE_W, 32);
         refresh();
     }
@@ -363,14 +413,19 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         for (int i = 0; i < LIST_ROWS; i++) {
             int index = scroll + i;
             Btn row = find("row:" + i);
-            boolean shown = index < designs.size();
+            Design d = listed(index);
+            boolean shown = d != null;
             row.enabled = shown;
             row.checked = shown && index == selected;
-            rowNames[i].setText(shown ? designs.get(index).name : "");
-            rowCosts[i].setText(shown ? Text.grouped(Costing.op(designs.get(index))) + " OP" : "");
+            rowNames[i].setText(shown ? d.name : "");
+            rowCosts[i].setText(shown ? Text.grouped(Costing.op(d)) + " OP" : "");
+            // Designs from other saves are listed in the interface blue, under this campaign's.
+            Color color = index >= designs.size() ? Misc.getBasePlayerColor() : Misc.getTextColor();
+            rowNames[i].setColor(color);
+            rowCosts[i].setColor(index >= designs.size() ? Misc.getBasePlayerColor() : Misc.getGrayColor());
         }
         find("up").enabled = scroll > 0;
-        find("down").enabled = scroll + LIST_ROWS < designs.size();
+        find("down").enabled = scroll + LIST_ROWS < listSize();
         find("new").checked = selected < 0;
 
         boolean caret = (caretTimer % 1f) < 0.5f;
@@ -457,10 +512,22 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
                 break;
         }
 
-        boolean full = draft.weaponId == null && DesignStore.freeWeaponId(draft.kind, designs) == null;
+        boolean full = indexOfWeapon(draft.weaponId) < 0 && DesignStore.freeWeaponId(draft.kind, designs) == null;
+        Design picked = picked();
+        // Still the picked library design (changing the projectile type of one makes it a new design).
+        boolean fromLibrary = picked != null && picked.uid != null && picked.uid.equals(draft.uid);
+        boolean update = fromLibrary && picked.weaponId != null;
         Btn save = find("save");
         save.enabled = !over && !full;
-        save.label.setText(draft.weaponId == null ? "Save design" : "Save changes");
+        save.label.setText(fromLibrary ? (update ? "Use this version" : "Add to this campaign")
+                : draft.weaponId == null ? "Save design" : "Save changes");
+        Btn forget = find("forget");
+        if (picked != null) {
+            forget.enabled = true;
+            forget.label.setText("Remove from library");
+        } else {
+            hide(forget);
+        }
         if (over) {
             status.setText("Over the weapon OP limit of " + Text.grouped(limit) + " set in the LunaLib settings");
             status.setColor(Misc.getNegativeHighlightColor());
@@ -471,6 +538,13 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         } else if (message.isEmpty() && gameCapped) {
             status.setText("Worth " + Text.grouped(Costing.opUncapped(draft)) + " OP, but the game refuses any weapon of 1,000 OP or more, so it costs "
                     + Costing.GAME_MAX_OP + ". A lower OP conversion rate in the LunaLib settings makes big designs cheaper to mount.");
+            status.setColor(Misc.getHighlightColor());
+        } else if (message.isEmpty() && fromLibrary) {
+            String from = sharedFrom.get(picked.uid);
+            String by = from == null || from.isEmpty() ? "" : " (" + Text.fontSafe(from) + ")";
+            status.setText(update
+                    ? "Changed in another save" + by + ". Use this version to change this design and its copies in this campaign too."
+                    : "Made in another save" + by + ". Add it to this campaign to produce it here.");
             status.setColor(Misc.getHighlightColor());
         } else {
             status.setText(message);
@@ -734,14 +808,17 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         } else if (action.equals("up")) {
             scroll = Math.max(0, scroll - LIST_ROWS);
         } else if (action.equals("down")) {
-            scroll = Math.min(Math.max(0, designs.size() - LIST_ROWS), scroll + LIST_ROWS);
+            scroll = Math.min(Math.max(0, listSize() - LIST_ROWS), scroll + LIST_ROWS);
         } else if (action.equals("save")) {
             save();
+        } else if (action.equals("forget")) {
+            forget();
         } else if (action.startsWith("row:")) {
             int index = scroll + Integer.parseInt(action.substring(4));
-            if (index < designs.size()) {
+            Design d = listed(index);
+            if (d != null) {
                 selected = index;
-                draft = designs.get(index).copy();
+                draft = d.copy();
             }
         } else if (action.startsWith("tab:")) {
             page = action.equals("tab:1") ? Page.SCRIPTS : action.equals("tab:2") ? Page.BORROWED
@@ -798,6 +875,9 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         } else if (action.startsWith("kind:")) {
             Kind kind = Kind.values()[Integer.parseInt(action.substring(5))];
             if (draft.weaponId == null && draft.kind != kind) {
+                // A library design given another projectile type becomes a new design of its own.
+                draft.uid = null;
+                draft.saved = 0L;
                 draft.kind = kind;
                 draft.resetStats();
                 draft.dropUnfitBorrowed();
@@ -825,19 +905,42 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
         if (Costing.overLimit(draft)) return;
         draft.name = draft.name == null ? "" : draft.name.trim();
         draft.description = draft.description == null ? "" : draft.description.trim();
-        if (draft.weaponId == null) {
+        Design picked = picked();
+        if (picked != null && (picked.uid == null || !picked.uid.equals(draft.uid))) picked = null;
+        // A new design, or one from another save, takes a free blank weapon; the campaign's own designs
+        // and newer versions of them keep theirs.
+        int index = indexOfWeapon(draft.weaponId);
+        if (index < 0) {
             String id = DesignStore.freeWeaponId(draft.kind, designs);
             if (id == null) return;
             draft.weaponId = id;
             if (draft.name.isEmpty()) draft.name = "Design " + (designs.size() + 1);
-            designs.add(draft.copy());
-            selected = designs.size() - 1;
-            if (selected >= scroll + LIST_ROWS) scroll = selected - LIST_ROWS + 1;
-        } else {
-            if (draft.name.isEmpty()) draft.name = designs.get(selected).name;
-            designs.set(selected, draft.copy());
+        } else if (draft.name.isEmpty()) {
+            draft.name = designs.get(index).name;
         }
+        // Taken from the library as it is: the library already has this version, so it stays the
+        // newest everywhere. Anything else is a new version, which the library takes over.
+        boolean asShared = picked != null && Library.sameContent(picked, draft);
+        if (asShared) {
+            draft.saved = picked.saved;
+        } else {
+            draft.giveUid();
+            draft.saved = System.currentTimeMillis();
+        }
+        if (index < 0) {
+            designs.add(draft.copy());
+            index = designs.size() - 1;
+        } else {
+            designs.set(index, draft.copy());
+        }
+        // This campaign now has this version: its library entries leave the list.
+        String uid = draft.uid;
+        for (int i = shared.size() - 1; i >= 0; i--) if (uid.equals(shared.get(i).uid)) shared.remove(i);
+        selected = index;
+        if (selected < scroll) scroll = selected;
+        if (selected >= scroll + LIST_ROWS) scroll = selected - LIST_ROWS + 1;
         DesignStore.save(designs);
+        if (!asShared) Library.saved(draft);
         try {
             SpecWriter.apply(draft);
             Global.getSector().getPlayerFaction().addKnownWeapon(draft.weaponId, true);
@@ -850,6 +953,19 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
             message = "The design was saved but could not be applied. See starsector.log.";
             messageBad = true;
         }
+    }
+
+    /** "Remove from library": the picked design from another save leaves the list in every save. */
+    private void forget() {
+        Design picked = picked();
+        if (picked == null || picked.uid == null) return;
+        Library.forget(picked.uid);
+        for (int i = shared.size() - 1; i >= 0; i--) if (picked.uid.equals(shared.get(i).uid)) shared.remove(i);
+        draft = new Design();
+        selected = -1;
+        scroll = Math.max(0, Math.min(Math.max(0, listSize() - LIST_ROWS), scroll));
+        message = "Removed from the library. Saves that already have it keep it.";
+        messageBad = false;
     }
 
     /** Typing into the name or the description. Reads the event before it is consumed. */
@@ -993,7 +1109,7 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
                 float my = position.getY() + PANEL_H - event.getY();
                 if (mx >= LIST_X && mx <= LIST_X + LIST_W && my >= ROW_Y && my <= ROW_Y + LIST_ROWS * ROW_STEP) {
                     int step = event.getEventValue() > 0 ? -1 : 1;
-                    scroll = Math.max(0, Math.min(Math.max(0, designs.size() - LIST_ROWS), scroll + step));
+                    scroll = Math.max(0, Math.min(Math.max(0, listSize() - LIST_ROWS), scroll + step));
                     event.consume();
                     refresh();
                 }
@@ -1029,12 +1145,15 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
     static final class View {
         final Design draft;
         final String selectedId;
+        /** The library design picked in the list (1.4.0), or null. */
+        final String sharedUid;
         final Page page;
         final int scroll;
 
-        View(Design draft, String selectedId, Page page, int scroll) {
+        View(Design draft, String selectedId, String sharedUid, Page page, int scroll) {
             this.draft = draft;
             this.selectedId = selectedId;
+            this.sharedUid = sharedUid;
             this.page = page;
             this.scroll = scroll;
         }
@@ -1042,12 +1161,13 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
 
     View view() {
         String id = selected >= 0 && selected < designs.size() ? designs.get(selected).weaponId : null;
-        return new View(draft.copy(), id, page, scroll);
+        Design picked = picked();
+        return new View(draft.copy(), id, picked == null ? null : picked.uid, page, scroll);
     }
 
     /**
      * Picks up where the player left off. Call before {@link #init}. A view whose design is no
-     * longer in the save (another save was loaded) is dropped.
+     * longer in the save (another save was loaded) or no longer listed from the library is dropped.
      */
     void restore(View view) {
         if (view == null) return;
@@ -1056,12 +1176,17 @@ public final class DesignerPanel extends BaseCustomUIPanelPlugin {
             for (int i = 0; i < designs.size(); i++) if (view.selectedId.equals(designs.get(i).weaponId)) index = i;
             if (index < 0 || !view.selectedId.equals(view.draft.weaponId)) return;
             selected = index;
+        } else if (view.sharedUid != null) {
+            int index = -1;
+            for (int i = 0; i < shared.size(); i++) if (view.sharedUid.equals(shared.get(i).uid)) index = i;
+            if (index < 0 || !Objects.equals(shared.get(index).weaponId, view.draft.weaponId)) return;
+            selected = designs.size() + index;
         } else if (view.draft.weaponId != null) {
             return;
         }
         draft = view.draft.copy();
         page = view.page;
-        scroll = Math.max(0, Math.min(Math.max(0, designs.size() - LIST_ROWS), view.scroll));
+        scroll = Math.max(0, Math.min(Math.max(0, listSize() - LIST_ROWS), view.scroll));
     }
 
     @Override

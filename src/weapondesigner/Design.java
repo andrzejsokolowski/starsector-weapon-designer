@@ -6,6 +6,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,6 +25,16 @@ public final class Design {
 
     /** The reserved weapon this design is written onto, or null before the first save. */
     public String weaponId;
+    /**
+     * Stays the same in every save the design is in (1.4.0), so the shared {@link Library} knows a
+     * design it already has. Null until the first save; older designs get one on load.
+     */
+    public String uid;
+    /**
+     * When the player last saved this design (computer clock, milliseconds), 0 before 1.4.0. The
+     * {@link Library} keeps the latest; a campaign whose copy is older is offered the newer version.
+     */
+    public long saved;
     public String name = "";
     /** The weapon's description, or empty for the default text. */
     public String description = "";
@@ -240,6 +251,8 @@ public final class Design {
     public Design copy() {
         Design d = new Design();
         d.weaponId = weaponId;
+        d.uid = uid;
+        d.saved = saved;
         d.name = name;
         d.description = description;
         d.size = size;
@@ -256,9 +269,18 @@ public final class Design {
         return d;
     }
 
+    /** Gives the design a lasting id if it has none yet. Returns true when it did. */
+    public boolean giveUid() {
+        if (uid != null) return false;
+        uid = UUID.randomUUID().toString();
+        return true;
+    }
+
     public JSONObject toJson() throws JSONException {
         JSONObject json = new JSONObject();
         json.put("weaponId", weaponId);
+        if (uid != null) json.put("uid", uid);
+        if (saved > 0) json.put("saved", saved);
         json.put("name", name);
         if (description != null && !description.isEmpty()) json.put("description", description);
         json.put("size", size.name());
@@ -292,6 +314,9 @@ public final class Design {
     public static Design fromJson(JSONObject json) {
         Design d = new Design();
         d.weaponId = json.isNull("weaponId") ? null : json.optString("weaponId", null);
+        String uid = json.isNull("uid") ? "" : json.optString("uid", "").trim();
+        d.uid = uid.isEmpty() || uid.equals("null") ? null : uid;
+        d.saved = Math.max(0L, json.optLong("saved", 0L));
         d.name = json.isNull("name") ? "" : json.optString("name", "");
         d.description = json.isNull("description") ? "" : json.optString("description", "");
         d.size = parse(WeaponSize.class, json.optString("size"), WeaponSize.SMALL);

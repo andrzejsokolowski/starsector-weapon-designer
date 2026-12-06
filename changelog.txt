@@ -1,3 +1,9 @@
+Version 1.4.0 (2026-12-06)
+- Designs are shared between saves. Every saved design goes into a library that all your campaigns see. Designs from your other saves are listed in blue under this campaign's; pick one and press "Add to this campaign" to put it on a free blank weapon here.
+- A design changed in another save is listed again as a newer version. "Use this version" changes the design and its copies in this campaign too.
+- "Remove from library" takes a design from another save off the list. Saves that already have it keep it.
+- Designs made before this version join the library the next time their save is loaded.
+
 Version 1.3.1 (2026-12-06)
 - Works again on the Starsector 0.98.5a-RC9 hotfix: missile designs with a picked launcher look fire that launcher's own missile again.
 
