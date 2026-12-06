@@ -1,3 +1,6 @@
+Version 1.3.1 (2026-12-06)
+- Works again on the Starsector 0.98.5a-RC9 hotfix: missile designs with a picked launcher look fire that launcher's own missile again.
+
 Version 1.3.0 (2026-11-20)
 - The weapon designer no longer needs a colony: the Weapon designer tab on the Manage (Y) screen works from the start of a campaign.
 

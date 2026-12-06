@@ -58,7 +58,17 @@ short (it shows in the console's weapon list), so do not raise `RESERVE` without
   never calls LunaLib (the checks run without it).
 - `SpecWriter` - writes a design onto its weapon, including the description text, the PD hint
   for the point defense script, the script levels (`combat.ScriptBook`) and the tooltip numbers
-  the game caches at startup (`WeaponSpreadsheetLoader.o`).
+  the game caches at startup (the derived stats holder, `WeaponSpreadsheetLoader.o` in 0.98.5a,
+  written field by field by name through `GameCalls`).
+- `GameCalls` (1.3.1) - reaches the game's hidden classes by member name and shape, never by
+  class name: `call` (method by name and the arguments' types), `make` (constructor),
+  `parameters`, `staticMethod` (by exact types, any name), `floatSetter`. Every 0.98.5a hotfix
+  scrambled the hidden class names again (RC9 broke 1.3.0), while the method and field names
+  stayed. The reflection classes it needs come from the boot loader (`Class.forName(name, false,
+  null)`) and are only called through method handles, the way LunaLib does it: the game's
+  `ScriptClassLoader` only refuses `java.lang.reflect` when a mod class asks it by name. Keep
+  every hidden class name out of the source; the only one left is the projectile list in
+  `MissileCopy.PROJECTILE_LISTS`. `BaseWeaponSpec` keeps its name in every release.
 - `combat` - the scripts in battle. Every blank .proj names `ScriptHitEffect` and every blank beam
   .wpn names `ScriptBeamEffect`; they look the weapon up in `ScriptBook` and run `Effects`.
   Beams count a hit every 0.5 s of contact. `Slowdowns` is the engine jammer's timer plugin.
@@ -74,22 +84,26 @@ short (it shows in the console's weapon list), so do not raise `RESERVE` without
   missile spec the way `WeaponSpecLoader` does (the hull's own `clone()` NPEs on missiles: they
   have no shield or reactor spec) with the blank's id as hull id (`Missile.getProjectileSpecId()`
   reads it, so `ScriptBook` lookups keep working), its own engine, damage, blast and behavior
-  params, and hands it over with `setProjectileSpec` through a method handle (the projectile
-  weapon class is named `while` in 0.98.5a). Automatic looks and blanks keep the blank's own
+  params, and hands it over with `setProjectileSpec` (no official API; the game stores a clone
+  of what it is given). Automatic looks and blanks keep the blank's own
   missile, restored from `ORIGINALS`. `SpecWriter.writeCopiedDamage` writes the design's damage
   into the copy's blast and, for MIRV, splits it over `numShots`. Render hints can only be added,
   not removed, so only RENDER_LOADED_MISSILES is copied (found as the Harpoon's only hint).
   1.2.1 (WD-17): a MIRV copy splits into the design's own warhead, `<blank id>__<warhead id>`,
-  registered once per session in the projectile registry `com.fs.starfarer.loading.Q`
-  (`o00000(String, Object)` registers and throws if the id exists; `Õ00000(String)` looks
-  up, a Latin-1 letter Java accepts). It is the donor warhead's `OoOo.clone()` with
-  ScriptHitEffect as on-hit and no on-fire (drops DEM payloads like the Hydra's).
+  registered once per session in the game's projectile list (`loading.interface` in RC9,
+  `loading.Q` in RC8: its static `(String, Object)` add throws if the id exists, its static
+  `(String)` lookup returning Object is what `getProjectileSpec`/`getMissileSpec` and `MirvAI`
+  read). It is the donor warhead's `clone()` with ScriptHitEffect as on-hit and no on-fire
+  (drops DEM payloads like the Hydra's). The list is the only class still found by name
+  (`PROJECTILE_LISTS`); it only counts when it also has the weapon list's add and its lookup gives
+  the same warhead as the official API. After a hotfix that renames it, add the new name there.
   `ScriptHitEffect.designOf` finds the design of a warhead by the weapon that fired it. A
   launcher whose warhead cannot be copied is refused (plain missile), and a failed copy puts the
-  plain missile back. Uses scrambled class names (`h`, `g`, `OOO0`, `Y`, `D`):
-  callers catch everything, so a game update only turns copying off. A throwaway check that
-  runs it on the real classes needs the game's JRE with `-noverify` (the classes have illegal
-  field names).
+  plain missile back. Since 1.3.1 no other scrambled class is named (official API plus
+  `GameCalls`): callers catch everything, so a game update only turns copying off. A throwaway
+  check that runs it on the real classes needs the game's JRE with `-noverify` (the classes have
+  illegal field names); put the mod jar in a `URLClassLoader` whose parent is the game's
+  `ScriptClassLoader` (as the game does) to see its reflection block.
 - `Hint` (1.1.0) - the Hints tab: AI hints the player switches on, free. `Hint.effective` is the
   whole AI hint set `SpecWriter` writes (it clears the set first): PD from the Point defense
   script, DO_NOT_AIM by itself for turning missiles, then the chosen ones that apply (missile-only

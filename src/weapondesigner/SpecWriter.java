@@ -1,5 +1,6 @@
 package weapondesigner;
 
+import java.lang.invoke.MethodHandle;
 import java.util.EnumSet;
 
 import org.json.JSONObject;
@@ -15,7 +16,6 @@ import com.fs.starfarer.api.loading.ShotBehaviorSpecAPI;
 import com.fs.starfarer.api.loading.ProjectileSpecAPI;
 import com.fs.starfarer.api.loading.ProjectileWeaponSpecAPI;
 import com.fs.starfarer.api.loading.WeaponSpecAPI;
-import com.fs.starfarer.loading.WeaponSpreadsheetLoader;
 import com.fs.starfarer.loading.specs.BaseWeaponSpec;
 
 import weapondesigner.combat.RapidFire;
@@ -217,8 +217,9 @@ public final class SpecWriter {
      */
     private static void writeTooltipNumbers(BaseWeaponSpec spec, Design d) {
         try {
-            WeaponSpreadsheetLoader.o stats = (WeaponSpreadsheetLoader.o) spec.getDerivedStats();
-            if (stats == null) return;
+            Object holder = ((WeaponSpecAPI) spec).getDerivedStats();
+            if (holder == null) return;
+            TooltipNumbers stats = new TooltipNumbers();
             float damage = d.value(Stat.DAMAGE);
             float dps = Costing.damagePerSecond(d);
             stats.baseValue = Costing.price(d);
@@ -270,8 +271,39 @@ public final class SpecWriter {
                     break;
                 }
             }
+            stats.writeTo(holder);
         } catch (Throwable t) {
             Global.getLogger(SpecWriter.class).warn("Weapon Designer: tooltip numbers not updated for " + d.weaponId, t);
+        }
+    }
+
+    /**
+     * The tooltip numbers under the names of the game's own fields. The game's holder class has a
+     * scrambled name (WeaponSpreadsheetLoader.o in 0.98.5a), so it is written field by field by name
+     * ({@link GameCalls}). Every field is written for every kind of design.
+     */
+    private static final class TooltipNumbers {
+        float dps;
+        float sustainedDps;
+        float emp;
+        float burstDamage;
+        float fluxPerDam;
+        float rof;
+        float damageOver30Sec;
+        float baseValue;
+        float burstFireDuration;
+        float damagePerShot;
+        float empPerShot;
+
+        void writeTo(Object holder) throws Throwable {
+            String[] names = {"dps", "sustainedDps", "emp", "burstDamage", "fluxPerDam", "rof", "damageOver30Sec",
+                    "baseValue", "burstFireDuration", "damagePerShot", "empPerShot"};
+            float[] values = {dps, sustainedDps, emp, burstDamage, fluxPerDam, rof, damageOver30Sec,
+                    baseValue, burstFireDuration, damagePerShot, empPerShot};
+            // Every field is found before any is written, so a game change leaves the old numbers whole.
+            MethodHandle[] setters = new MethodHandle[names.length];
+            for (int i = 0; i < names.length; i++) setters[i] = GameCalls.floatSetter(holder.getClass(), names[i]);
+            for (int i = 0; i < names.length; i++) setters[i].invoke(holder, values[i]);
         }
     }
 }
